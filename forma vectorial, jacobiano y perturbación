@@ -1,0 +1,130 @@
+ClearAll["Global`*"]
+
+(* ===== 1. Lagrangiano adimensional y aceleraciones ===== *)
+Lad = (1 + μ)/2 ρ'[s]^2 + 1/2 ρ[s]^2 (ϑ'[s]^2 + Sin[ϑ[s]]^2 ϕ'[s]^2) -
+      ω ρ[s] (μ - Cos[ϑ[s]]) + 1/ρ[s];
+ELad[q_] := D[D[Lad, q'[s]], s] - D[Lad, q[s]] == 0;
+solAcc = Solve[{ELad[ρ], ELad[ϑ], ELad[ϕ]},
+    {ρ''[s], ϑ''[s], ϕ''[s]}][[1]] // Simplify;
+
+(* ===== 2. Sistema de primer orden: x = (ρ, ϑ, ϕ, u, w, v) ===== *)
+X = {ρ, ϑ, ϕ, u, w, v};
+rep = {ρ'[s] -> u, ϑ'[s] -> w, ϕ'[s] -> v, ρ[s] -> ρ, ϑ[s] -> ϑ, ϕ[s] -> ϕ};
+F = Join[{u, w, v}, Simplify[({ρ''[s], ϑ''[s], ϕ''[s]} /. solAcc) /. rep]];
+Print["Campo vectorial F(x):"];
+MatrixForm[F]
+
+(* ===== 3. Matriz jacobiana ===== *)
+Jac = D[F, {X}];
+Print["Jacobiano J = ∂F/∂x:"];
+MatrixForm[Simplify[Jac]]
+
+(* Jacobiano analítico del documento *)
+Jexp = {
+ {0, 0, 0, 1, 0, 0},
+ {0, 0, 0, 0, 1, 0},
+ {0, 0, 0, 0, 0, 1},
+ {(w^2 + Sin[ϑ]^2 v^2 + 2/ρ^3)/(1 + μ),
+  (2 ρ Sin[ϑ] Cos[ϑ] v^2 - ω Sin[ϑ])/(1 + μ), 0,
+  0, 2 ρ w/(1 + μ), 2 ρ Sin[ϑ]^2 v/(1 + μ)},
+ {(2 u w + ω Sin[ϑ])/ρ^2, Cos[2 ϑ] v^2 - ω Cos[ϑ]/ρ, 0,
+  -2 w/ρ, -2 u/ρ, 2 Sin[ϑ] Cos[ϑ] v},
+ {2 u v/ρ^2, 2 v w/Sin[ϑ]^2, 0,
+  -2 v/ρ, -2 v Cot[ϑ], -2 (u/ρ + w Cot[ϑ])}
+};
+
+(* Comprobación numérica en un punto cualquiera: debe dar una matriz de ceros *)
+punto = {ρ -> 0.7, ϑ -> 0.9, u -> 0.3, w -> -0.4, v -> 1.2, μ -> 2, ω -> 3};
+Print["Jac - Jexp en un punto (debe ser ceros):"];
+MatrixForm[Chop[(Jac - Jexp) /. punto]]
+
+(* ===== 4. Ecuaciones variacionales: η' = J η ===== *)
+xs = {ρ[s], ϑ[s], ϕ[s], u[s], w[s], v[s]};
+ηs = {ηρ[s], ηϑ[s], ηϕ[s], ηu[s], ηw[s], ηv[s]};
+Fs = F /. Thread[X -> xs];
+Js = Jac /. Thread[X -> xs];
+
+eqRef = Thread[D[xs, s] == Fs];         (* trayectoria de referencia *)
+eqVar = Thread[D[ηs, s] == Js . ηs];    (* perturbación infinitesimal *)
+Print["Ecuaciones variacionales:"];
+TableForm[eqVar]
+
+(* ===== 5. Parámetros y condiciones iniciales ===== *)
+par = {μ -> 2, ω -> 3};
+
+(* Órbita cónica de equilibrio, igual que en el programa 5 *)
+ϑe = 1.3;
+ρe = 1/Sqrt[ω (1/Cos[ϑe] - μ)] /. par;
+ve = Sqrt[ω/(ρe Cos[ϑe])] /. par;
+
+x0 = {1.1 ρe, ϑe, 0, 0, 0, ve};    (* ρ, ϑ, ϕ, u, w, v *)
+η0 = {1, 0, 0, 0, 0, 0};           (* perturbación inicial *)
+tmax = 30;
+
+(* ===== 6. Sistema aumentado de 12 ecuaciones ===== *)
+vars = Join[{ρ, ϑ, ϕ, u, w, v}, {ηρ, ηϑ, ηϕ, ηu, ηw, ηv}];
+eqAum = Join[eqRef, eqVar] /. par;
+icAum = Thread[(Join[xs, ηs] /. s -> 0) == Join[x0, η0]];
+
+ns = NDSolve[Join[eqAum, icAum], vars, {s, 0, tmax}, MaxSteps -> Infinity];
+
+(* ===== 7. Gráficas ===== *)
+Plot[Evaluate[{ρ[s], ϑ[s]} /. ns[[1]]], {s, 0, tmax},
+ PlotLegends -> {"ρ", "ϑ"}, PlotRange -> All, AxesLabel -> {"s", ""},
+ PlotLabel -> "Trayectoria de referencia"]
+
+Plot[Evaluate[ηs /. ns[[1]]], {s, 0, tmax},
+ PlotLegends -> {"ηρ", "ηϑ", "ηϕ", "ηu", "ηw", "ηv"}, PlotRange -> All,
+ AxesLabel -> {"s", "η"}, PlotLabel -> "Perturbación infinitesimal"]
+
+(* Norma sin ηϕ: ηϕ no realimenta (la columna 3 de J es nula) *)
+normη = Sqrt[ηρ[s]^2 + ηϑ[s]^2 + ηu[s]^2 + ηw[s]^2 + ηv[s]^2];
+Plot[Evaluate[Log[normη] /. ns[[1]]], {s, 0, tmax}, PlotRange -> All,
+ AxesLabel -> {"s", "ln ||η||"}, PlotLabel -> "Crecimiento de la perturbación"]
+
+(* ===== 8. Verificación contra una trayectoria vecina ===== *)
+δ = 10^-6;
+nsB = NDSolve[Join[eqRef /. par, Thread[(xs /. s -> 0) == x0 + δ η0]],
+   {ρ, ϑ, ϕ, u, w, v}, {s, 0, 10}, MaxSteps -> Infinity];
+Plot[Evaluate[(ρ[s] /. nsB[[1]]) - (ρ[s] /. ns[[1]]) - δ (ηρ[s] /. ns[[1]])],
+ {s, 0, 10}, PlotRange -> All,
+ PlotLabel -> "ρ vecina − ρ referencia − δ ηρ  (error de linealización)"]
+
+(* ===== 9. Exponente de Lyapunov máximo (renormalización) ===== *)
+lyap[x0_, η0_, dt_, n_] := Module[{x = x0, η = η0, suma = 0, sol, y, nrm},
+  Do[
+   sol = NDSolve[Join[eqAum, Thread[(Join[xs, ηs] /. s -> 0) == Join[x, η]]],
+     vars, {s, 0, dt}, MaxSteps -> Infinity];
+   y = (Join[xs, ηs] /. s -> dt) /. sol[[1]];
+   x = y[[1 ;; 6]]; η = y[[7 ;; 12]];
+   nrm = Norm[η[[{1, 2, 4, 5, 6}]]];
+   suma += Log[nrm];
+   η = η/nrm,
+   {n}];
+  suma/(n dt)]
+
+lyap[x0, η0, 1., 50]
+lyap[x0, η0, 1., 200]
+(* Si el movimiento es regular, el valor baja aproximadamente como 1/T *)
+
+(* ===== 10. Sistema reducido (4 variables) y estabilidad ===== *)
+(* v = l0/(ρ² sin²ϑ), con l0 = ρ² sin²ϑ ϕ' constante *)
+X4 = {ρ, ϑ, u, w};
+F4 = {
+  u,
+  w,
+  (ρ w^2 + l0^2/(ρ^3 Sin[ϑ]^2) - ω (μ - Cos[ϑ]) - 1/ρ^2)/(1 + μ),
+  -2 u w/ρ + l0^2 Cos[ϑ]/(ρ^4 Sin[ϑ]^3) - ω Sin[ϑ]/ρ
+};
+Jac4 = D[F4, {X4}];
+Print["Jacobiano reducido 4x4:"];
+MatrixForm[Simplify[Jac4]]
+
+(* Equilibrio: la órbita cónica del programa 5 *)
+l0e = ρe^2 Sin[ϑe]^2 ve;
+eq4 = {ρ -> ρe, ϑ -> ϑe, u -> 0, w -> 0, l0 -> l0e};
+Print["F4 en el equilibrio (debe ser ceros):"];
+Chop[F4 /. par /. eq4]
+
+Print["Valores propios de J4 en el equilibrio:"];
+Eigenvalues[Jac4 /. par /. eq4] // Chop
