@@ -1,0 +1,88 @@
+ClearAll["Global`*"]
+
+(* ===== 1. Lagrangiano dimensional, ecs. (5) y (6) del artículo ===== *)
+V = g r[t] (M - m Cos[θ[t]]) - γ/r[t];
+Ldim = (m + M)/2 r'[t]^2 + m/2 r[t]^2 (θ'[t]^2 + Sin[θ[t]]^2 φ'[t]^2) - V;
+
+(* ===== 2. Ecuaciones de Euler-Lagrange dimensionales y momento conservado ===== *)
+ELdim[q_] := D[D[Ldim, q'[t]], t] - D[Ldim, q[t]];
+eqsDim = Simplify /@ {ELdim[r], ELdim[θ], ELdim[φ]};
+TraditionalForm /@ eqsDim
+Π0 = D[Ldim, φ'[t]]          (* Π = m r² sin²θ φ' *)
+
+(* ===== 3. Transformaciones =====
+   r = l ρ(s),  s = ωc t,  ωc = Sqrt[γ/(m l³)],  ángulos sin cambio
+   μ = M/m,  ω = ωg²/ωc² = g m l²/γ                                     *)
+cambio = {r -> Function[x, l ρ[ωc x]],
+          θ -> Function[x, ϑ[ωc x]],
+          φ -> Function[x, ϕ[ωc x]]};
+escalas = {M -> μ m, g -> ω l ωc^2, γ -> m l^3 ωc^2};
+supuestos = {m > 0, l > 0, ωc > 0};
+
+(* ===== 4. Lagrangiano adimensional: L/(m l² ωc²) ===== *)
+Lad = Simplify[((Ldim /. cambio) /. t -> s/ωc)/(m l^2 ωc^2) /. escalas,
+   Assumptions -> supuestos]
+
+Lesp = (1 + μ)/2 ρ'[s]^2 + 1/2 ρ[s]^2 (ϑ'[s]^2 + Sin[ϑ[s]]^2 ϕ'[s]^2) -
+       ω ρ[s] (μ - Cos[ϑ[s]]) + 1/ρ[s];
+Simplify[Lad - Lesp]        (* debe dar 0 *)
+
+(* ===== 5. Ecuaciones de Euler-Lagrange adimensionales ===== *)
+EL[q_] := D[D[Lad, q'[s]], s] - D[Lad, q[s]] == 0;
+eqs = Simplify /@ {EL[ρ], EL[ϑ], EL[ϕ]};
+TraditionalForm /@ eqs
+
+sol = Solve[eqs, {ρ''[s], ϑ''[s], ϕ''[s]}][[1]] // Simplify;
+TableForm[sol]
+
+(* Comprobación con las ecuaciones deducidas a mano *)
+acel = {
+  (ρ[s] (ϑ'[s]^2 + Sin[ϑ[s]]^2 ϕ'[s]^2) - ω (μ - Cos[ϑ[s]]) - 1/ρ[s]^2)/(1 + μ),
+  -2 ρ'[s] ϑ'[s]/ρ[s] + Sin[ϑ[s]] Cos[ϑ[s]] ϕ'[s]^2 - ω Sin[ϑ[s]]/ρ[s],
+  -2 ϕ'[s] (ρ'[s]/ρ[s] + ϑ'[s] Cot[ϑ[s]])
+};
+Print["Diferencias (deben ser {0,0,0}):"];
+Simplify[({ρ''[s], ϑ''[s], ϕ''[s]} /. sol) - acel]
+
+(* ===== 6. Cantidades conservadas ===== *)
+En = (1 + μ)/2 ρ'[s]^2 + 1/2 ρ[s]^2 (ϑ'[s]^2 + Sin[ϑ[s]]^2 ϕ'[s]^2) +
+     ω ρ[s] (μ - Cos[ϑ[s]]) - 1/ρ[s];
+l0 = ρ[s]^2 Sin[ϑ[s]]^2 ϕ'[s];
+
+(* ===== 7. Parámetros y condiciones iniciales ===== *)
+par = {μ -> 2, ω -> 3};
+
+(* Órbita cónica de equilibrio (u = w = 0): se fija ϑe y se despeja el resto *)
+ϑe = 1.3;
+ρe = 1/Sqrt[ω (1/Cos[ϑe] - μ)] /. par;
+ve = Sqrt[ω/(ρe Cos[ϑe])] /. par;
+
+(* Se perturba la órbita cónica: ρ(0) = 1.1 ρe *)
+ics = {ρ[0] == 1.1 ρe, ρ'[0] == 0, ϑ[0] == ϑe, ϑ'[0] == 0, ϕ[0] == 0, ϕ'[0] == ve};
+tmax = 30;
+
+(* ===== 8. Integración numérica ===== *)
+eqNum = Thread[{ρ''[s], ϑ''[s], ϕ''[s]} == ({ρ''[s], ϑ''[s], ϕ''[s]} /. sol)] /. par;
+ns = NDSolve[Join[eqNum, ics], {ρ, ϑ, ϕ}, {s, 0, tmax}, MaxSteps -> Infinity];
+
+(* Debe cumplirse 0 < ρ ≤ 1, porque X = l - r ≥ 0 *)
+Print["ρ mín, ρ máx = ", MinMax[Table[ρ[s] /. ns[[1]], {s, 0, tmax, 0.01}]]]
+
+(* ===== 9. Gráficas ===== *)
+Plot[Evaluate[{ρ[s], ϑ[s]} /. ns], {s, 0, tmax},
+ PlotLegends -> {"ρ", "ϑ"}, AxesLabel -> {"s", ""}, PlotRange -> All]
+
+Plot[Evaluate[ϕ[s] /. ns], {s, 0, tmax},
+ AxesLabel -> {"s", "ϕ"}, PlotRange -> All]
+
+ParametricPlot3D[
+ Evaluate[{ρ[s] Sin[ϑ[s]] Cos[ϕ[s]], ρ[s] Sin[ϑ[s]] Sin[ϕ[s]], -ρ[s] Cos[ϑ[s]]} /. ns],
+ {s, 0, tmax}, PlotRange -> All, AxesLabel -> {"x", "y", "z"}]
+
+(* Conservación: se grafica la variación respecto al valor inicial *)
+En0 = (En /. par /. ns[[1]]) /. s -> 0;
+l00 = (l0 /. ns[[1]]) /. s -> 0;
+Plot[Evaluate[(En /. par /. ns[[1]]) - En0], {s, 0, tmax}, PlotRange -> All,
+ AxesLabel -> {"s", "E - E0"}, PlotLabel -> "Conservación de la energía"]
+Plot[Evaluate[(l0 /. ns[[1]]) - l00], {s, 0, tmax}, PlotRange -> All,
+ AxesLabel -> {"s", "ℓ0 - ℓ0(0)"}, PlotLabel -> "Conservación de ℓ0 = ρ² sin²ϑ ϕ'"]
